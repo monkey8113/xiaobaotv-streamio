@@ -14,3 +14,9 @@ For a separate client device, use a trusted HTTPS reverse proxy pointed at `http
 Catalog posters come from XiaobaoTV. For detail pages, TMDB artwork is used when title and year can be matched reliably. The optional Compose variables are `TMDB_READ_TOKEN` and `TMDB_LANGUAGE` (default `zh-TW`). Configuration-page tokens stay in the `xiaobaotv-config` volume. Keep personalized install URLs private.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+## Shared title IDs
+
+Configure a TMDB API Read Access Token to enable shared IDs. XiaobaoTV matches titles against TMDB by title, type, and release year and keeps the XiaobaoTV, TMDB, and available IMDb IDs linked. A matching search result can use the IMDb ID when its episode numbering agrees with Cinemeta, or the TMDB ID otherwise. For uncertain episode mappings, the original XiaobaoTV video IDs remain available.
+
+The manifest accepts IMDb and TMDB stream lookups when a TMDB token is configured. This allows other add-ons to return streams on the same title page if they support the requested ID. Older XiaobaoTV IDs continue to work. Browse catalogs keep XiaobaoTV IDs, and matching series detail pages can still link their episodes to shared IDs.
