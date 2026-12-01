@@ -14,7 +14,7 @@ const catalogs = {
 };
 const manifest = {
   id: 'local.xiaobaotv.stremio',
-  version: '0.2.0',
+  version: '0.2.1',
   name: 'XiaobaoTV',
   description: 'Browse and search XiaobaoTV movies and series.',
   behaviorHints: { configurable: true },
@@ -248,8 +248,11 @@ function recalled(cache, key) {
   return entry.value;
 }
 
-function namedPart(meta) {
-  const part = meta.type === 'series' && meta.name.match(/^(.+?)\s*第(\d+|[一二三四五六七八九十])[部季]$/);
+function namedPart(meta, allowBareNumber = false) {
+  const explicit = /^(.+?)\s*第(\d+|[一二三四五六七八九十])[部季]$/;
+  const bare = /^(.*\p{Script=Han})\s*([1-9]\d?)$/u;
+  const part = meta.type === 'series' && (meta.name.match(explicit) ||
+    (allowBareNumber && meta.name.match(bare)));
   const number = part ? Number(part[2]) || '一二三四五六七八九十'.indexOf(part[2]) + 1 : 1;
   return { part: Boolean(part), season: number, name: part ? part[1] : meta.name };
 }
@@ -268,26 +271,38 @@ function numberedEpisodes(videos, episodes) {
 }
 
 async function matchTitle(meta, token) {
-  const { part, season, name } = namedPart(meta);
   const type = meta.type === 'movie' ? 'movie' : 'tv';
   const language = process.env.TMDB_LANGUAGE || 'zh-TW';
-  const params = {
-    query: name,
-    ...(!part || season === 1 ? { [type === 'movie' ? 'year' : 'first_air_date_year']: meta.releaseInfo } : {}),
-  };
-  const title = normalizedTitle(name);
-  function exact(results) {
-    return (results || []).filter(item => {
-      const year = (item.release_date || item.first_air_date)?.slice(0, 4);
-      return ((part && season > 1) || year === meta.releaseInfo) &&
-        tmdbNames(item).some(value => normalizedTitle(value) === title);
-    });
+  async function findMatch({ part, season, name }) {
+    const title = normalizedTitle(name);
+    const params = {
+      query: name,
+      ...(!part || season === 1 ? { [type === 'movie' ? 'year' : 'first_air_date_year']: meta.releaseInfo } : {}),
+    };
+    function exact(results) {
+      return (results || []).filter(item => {
+        const year = (item.release_date || item.first_air_date)?.slice(0, 4);
+        return ((part && season > 1) || year === meta.releaseInfo) &&
+          tmdbNames(item).some(value => normalizedTitle(value) === title);
+      });
+    }
+    let matches = exact((await tmdb(`search/${type}`, { ...params, language: 'zh-CN' }, token)).results);
+    if (!matches.length && language !== 'zh-CN') {
+      matches = exact((await tmdb(`search/${type}`, { ...params, language }, token)).results);
+    }
+    return matches;
   }
-  let matches = exact((await tmdb(`search/${type}`, { ...params, language: 'zh-CN' }, token)).results);
-  if (!matches.length && language !== 'zh-CN') {
-    matches = exact((await tmdb(`search/${type}`, { ...params, language }, token)).results);
+  let descriptor = namedPart(meta);
+  let matches = await findMatch(descriptor);
+  if (!matches.length && !descriptor.part) {
+    const fallback = namedPart(meta, true);
+    if (fallback.part) {
+      descriptor = fallback;
+      matches = await findMatch(descriptor);
+    }
   }
   if (matches.length !== 1) return null;
+  const { part, season } = descriptor;
   const match = matches[0];
   const [details, seasonData] = await Promise.all([
     tmdb(`${type}/${match.id}`, { language, append_to_response: 'external_ids' }, token).catch(() => null),
@@ -394,8 +409,8 @@ async function resolveAlias(type, alias, season, token) {
   const results = await Promise.all(names.map(name => getCatalog(type, new URLSearchParams({ search: name })).catch(() => null)));
   const candidates = new Map(results.flatMap(result => result?.metas || []).map(item => [item.id, item]));
   const checked = await Promise.all([...candidates.values()].filter(item => {
-    const name = normalizedTitle(namedPart(item).name);
-    return names.some(value => normalizedTitle(value) === name);
+    const titles = [item.name, namedPart(item, true).name].map(normalizedTitle);
+    return names.some(value => titles.includes(normalizedTitle(value)));
   }).map(async item => {
     try {
       const id = item.id.slice(prefix.length);
