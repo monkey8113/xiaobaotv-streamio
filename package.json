@@ -1,0 +1,13 @@
+{
+  "name": "xiaobaotv-stremio",
+  "version": "0.1.0",
+  "description": "Self-hosted XiaobaoTV add-on for Stremio",
+  "main": "server.cjs",
+  "scripts": {
+    "start": "node server.cjs"
+  },
+  "type": "commonjs",
+  "dependencies": {
+    "cheerio": "1.2.0"
+  }
+}
